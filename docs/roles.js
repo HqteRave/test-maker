@@ -49,12 +49,48 @@ async function account(){
  if(!isTeacher())return
  app.innerHTML=`<header><nav>${btn('home','arrow-left','К тестам')}<div class="tools">${btn('logout','log-out','Выйти')}</div></nav></header>
  <main class="work"><section><div class="panel"><h2>Личный кабинет</h2><p>${teacherName} · Преподаватель</p>${btn('password','key-round','Сменить пароль','outline')}</div>
- <div class="panel"><h2>Работы учеников · ${results.length}</h2>
- ${results.map(r=>`<details class="result"><summary>${esc(r.name)} · ${esc(r.group)} — ${esc(r.title)}</summary>
+ <div class="panel"><div class="row" style="flex-wrap:wrap;gap:8px"><h2>Работы учеников · ${results.length}</h2>
+ ${results.length?btn('eraseAll','trash-2','Удалить все работы','outline danger'):''}</div>
+ ${results.map(r=>`<details class="result" data-result="${esc(r.id)}"><summary>${esc(r.name)} · ${esc(r.group)} — ${esc(r.title)}</summary>
  <p>${new Date(r.time).toLocaleString('ru')} · ${esc(r.subject)}</p>
- ${r.answers.map((a,i)=>`<p><strong>${i+1}. ${esc(a.text)} (${a.points} б.)</strong><br>Ответ ученика — ${esc(a.value||'Нет ответа')}<br>Ключ — ${esc(a.key)}</p>`).join('')}</details>`).join('')||'<p>Пока никто не отправил ответы.</p>'}</div></section>
+ ${r.answers.map((a,i)=>`<p><strong>${i+1}. ${esc(a.text)} (${a.points} б.)</strong><br>Ответ ученика — ${esc(a.value||'Нет ответа')}<br>Ключ — ${esc(a.key)}</p>`).join('')}
+ ${btn('eraseOne','trash-2','Удалить работу','outline danger')}</details>`).join('')||'<p>Нет сохранённых работ.</p>'}</div></section>
  <section class="panel"><h2>Доступ к тестам</h2><p>Нажмите «Опубликовать» и отправьте ссылку ученикам. Черновики видны только вам.</p>${btn('viewAs','eye','Вид ученика','outline')}</section></main>`
  paint()
+}
+function confirmErase(row){
+ const rows=row?[row]:[...app.querySelectorAll('.result[data-result]')]
+ const ids=rows.map(el=>el.dataset.result)
+ if(!ids.length)return
+ modal(row?'Удалить работу?':'Удалить все работы?',
+  `<p style="overflow-wrap:anywhere">${row?esc(row.querySelector('summary').textContent):'Работ в списке — '+ids.length}</p>
+  <p>Ответы будут удалены без возможности восстановления. Ф.И.О., группа и отметка о попытке останутся. Повторно пройти тест будет нельзя.</p>
+  <div class="error" role="alert"></div><div class="tools">${btn('close','','Отмена','outline')}${btn('confirmErase','trash-2','Удалить','danger')}</div>`)
+ const confirmButton=dialog.querySelector('[data-act=confirmErase]')
+ confirmButton.onclick=async e=>{
+  e.stopPropagation()
+  if(!isTeacher()||confirmButton.disabled)return
+  const message=dialog.querySelector('.error')
+  confirmButton.disabled=true
+  const buttons=dialog.querySelectorAll('button')
+  buttons.forEach(button=>button.disabled=true)
+  dialog.oncancel=event=>event.preventDefault()
+  try{
+   const count=await api('erase_results',{ids})
+   if(!confirmButton.isConnected)return
+   dialog.close()
+   dialog.innerHTML=''
+   toast('Удалено работ — '+count)
+   if(isTeacher()&&rows[0].isConnected)await account()
+  }catch(err){
+   if(message.isConnected)message.textContent=err.message
+   else toast(err.message)
+  }finally{
+   dialog.oncancel=null
+   buttons.forEach(button=>button.disabled=false)
+  }
+ }
+ dialog.onclose=()=>{dialog.onclose=null;if(confirmButton.isConnected)dialog.innerHTML=''}
 }
 function passwordDialog(){
  modal('Сменить пароль',`<form class="panel change"><label>Текущий пароль<input type="password" name="old" autocomplete="current-password" required></label>
@@ -138,6 +174,7 @@ async function handleRole(a,b){
  if(sending)return true
  if(a==='logout'){if(auth){flushSave();await pending.catch(()=>{});await api('logout').catch(()=>{});auth=''}login();return true}
  if(isTeacher()){
+  if(a==='eraseOne'||a==='eraseAll'){confirmErase(a==='eraseOne'?b.closest('.result'):null);return true}
   if(a==='account'){await account();return true}
   if(a==='password'){passwordDialog();return true}
   if(a==='viewAs'){user={role:'preview'};await studentHome();return true}
