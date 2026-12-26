@@ -57,15 +57,17 @@ async function account(){
  paint()
 }
 function passwordDialog(){
- modal('Сменить пароль',`<form class="panel change"><label>Текущий пароль<input type="password" name="old" required></label>
- <label>Новый пароль<input name="next" type="password" required maxlength="150"></label>
- <label>Повторите пароль<input name="repeat" type="password" required></label><div role="alert" class="error"></div>
+ modal('Сменить пароль',`<form class="panel change"><label>Текущий пароль<input type="password" name="old" autocomplete="current-password" required></label>
+ <label>Новый пароль · минимум 12 символов<input name="next" type="password" autocomplete="new-password" required maxlength="150"></label>
+ <label>Повторите пароль<input name="repeat" type="password" autocomplete="new-password" required></label><div role="alert" class="error"></div>
  <button class="primary wide">Сохранить пароль</button></form>`)
  $('.change').onsubmit=async e=>{
   e.preventDefault()
   const form=e.target,{old,next,repeat}=Object.fromEntries(new FormData(form))
   const error=form.querySelector('.error')
   if(!next.trim()||next!==repeat){error.textContent='Проверьте новый пароль и его повтор';return}
+  if([...next.trim()].length<12||new TextEncoder().encode(next).length>72){error.textContent='Нужны минимум 12 символов, максимум 72 байта';return}
+  error.textContent=''
   form.querySelector('button').disabled=true
   try{
    auth=(await api('password',{password:old,next})).session
@@ -75,6 +77,8 @@ function passwordDialog(){
  }
 }
 const viewing=()=>user?.role==='preview'
+function resumeKey(){return 'attempt:'+token+':'+[user.name,user.group].map(s=>encodeURIComponent(s.toLowerCase().replace(/ё/g,'е').replace(/\s/g,''))).join(':')}
+function resumeId(){try{return sessionStorage.getItem(resumeKey())}catch{return null}}
 async function studentHome(message=''){
  clearInterval(interval);attempt=null
  const session=user
@@ -90,12 +94,13 @@ async function studentHome(message=''){
  <section class="hero"><h1>Доступные тесты</h1><p>${viewing()?'Вид ученика · Пробные ответы не сохраняются':esc(user.name)+' · '+esc(user.group)}</p>${btn('reloadTests','refresh-cw','Обновить','outline')}</section>
  <section class="grid catalogue">${available.map((t,i)=>`<article class="panel purple"><div class="subject"><span>${icon('book-open')}</span>${esc(t.subject)}</div>
  <h2>${esc(t.title)}</h2><p>Вопросов — ${questions(t).length} · ${t.minutes} мин · ${total(t)} б.</p>
- ${btn('begin','play','Начать тест','primary',`data-n="${i}"`)}</article>`).join('')||'<div class="empty"><h2>Откройте ссылку от преподавателя</h2></div>'}</section></main>`
+ ${viewing()?'':'<p>Одна попытка. Отсчёт времени идёт с первого запуска.</p>'}
+ ${!viewing()&&resumeId()==='done'?'<strong>Работа сдана</strong>':btn('begin','play',!viewing()&&resumeId()?'Продолжить тест':'Начать тест','primary',`data-n="${i}"`)}</article>`).join('')||'<div class="empty"><h2>Откройте ссылку от преподавателя</h2></div>'}</section></main>`
  paint();scrollTo(0,0)
 }
 
-function begin(t){
- const deadline=Date.now()+t.minutes*60000
+function begin(t,remaining=t.minutes*60000){
+ const deadline=Date.now()+remaining
  attempt=t
  let n=0
  app.innerHTML=`<header><nav>${btn('leave','arrow-left','К тестам')}<div class="tools">${icon('timer')}<strong id="time"></strong>${btn('finish','send','Завершить','primary')}</div></nav></header>
@@ -124,6 +129,7 @@ async function submitAttempt(){
   const t=attempt,form=new FormData($('#answers'))
   const answers=questions(t).map((q,i)=>form.getAll('q'+i))
   await api('send',{attempt:ticket,answers})
+  try{sessionStorage.setItem(resumeKey(),'done')}catch{}
   await studentHome('Работа отправлена преподавателю.')
  }catch(e){toast(e.message)}
  finally{sending=false}
@@ -145,8 +151,13 @@ async function handleRole(a,b){
   else{
    b.disabled=true
    try{
-    const data=await api('start',{token,name:user.name,group:user.group})
-    if(user?.role==='student'){ticket=data.attempt;begin(data.test)}
+    const student=user
+    const data=await api('start',{token,name:user.name,group:user.group,resume:resumeId()})
+    if(user===student){
+     ticket=data.attempt
+     try{sessionStorage.setItem(resumeKey(),ticket)}catch{}
+     begin(data.test,data.remaining)
+    }
    }finally{b.disabled=false}
   }
  }
