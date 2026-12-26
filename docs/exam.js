@@ -37,12 +37,27 @@ function exam(t,key){
  footer:(n,count)=>({text:(key?'Ключ для учителя':'Лист ученика')+'     /     '+n+' из '+count,alignment:'right',margin:[0,14,48,0],fontSize:9,color:'#525463'})}
 }
 let pdfBlob,renderNumber=0
+let pdfReady
+function loadPdf(){
+ if(!pdfReady)pdfReady=Promise.all(['pdf.min','pdfmake.min','vfs_fonts'].map(name=>new Promise((resolve,reject)=>{
+  const script=document.createElement('script')
+  script.async=false
+  script.src='vendor/'+name+'.js'
+  script.onload=resolve
+  script.onerror=reject
+  document.head.append(script)
+ }))).then(()=>{pdfjsLib.GlobalWorkerOptions.workerSrc='vendor/pdf.worker.min.js'})
+ .catch(err=>{pdfReady=null;throw err})
+ return pdfReady
+}
 async function renderExam(t,key){
  const token=++renderNumber
  pdfBlob=null
  const pages=document.querySelector('#pages')
  pages.innerHTML='<p>Подготовка страниц…</p>'
  try{
+  await loadPdf()
+  if(token!==renderNumber)return
   const blob=await new Promise(resolve=>pdfMake.createPdf(exam(t,key)).getBlob(resolve))
   const doc=await pdfjsLib.getDocument({data:await blob.arrayBuffer(),isEvalSupported:false}).promise
   if(token!==renderNumber)return

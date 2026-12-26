@@ -33,7 +33,12 @@ function login(){
   if(!name||!group.trim()){form.querySelector('.error').textContent='Заполните оба поля';return}
   form.querySelector('button').disabled=true
   try{
-   if(teacher){auth=(await api('login',{password:group,name})).session;teacherName=esc(name);tests=await api('list');user={role:'teacher',name};home()}
+   if(teacher){
+    const session=await api('login',{password:group,name,includeTests:true})
+    auth=session.session;teacherName=esc(name)
+    tests=session.tests??await api('list')
+    user={role:'teacher',name};home()
+   }
    else{user={role:'student',name,group:clean(group)};await studentHome()}
   }catch(e){user=null;form.querySelector('.error').textContent=e.message}
   finally{form.querySelector('button').disabled=false}
@@ -125,7 +130,7 @@ async function submitAttempt(){
 }
 async function handleRole(a,b){
  if(sending)return true
- if(a==='logout'){if(auth){await pending.catch(()=>{});await api('logout').catch(()=>{});auth=''}login();return true}
+ if(a==='logout'){if(auth){flushSave();await pending.catch(()=>{});await api('logout').catch(()=>{});auth=''}login();return true}
  if(isTeacher()){
   if(a==='account'){await account();return true}
   if(a==='password'){passwordDialog();return true}

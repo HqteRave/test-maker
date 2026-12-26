@@ -65,9 +65,39 @@ async function api(action,body={}){
  if(!response.ok||data?.error)throw Error(data?.error||'Сервер недоступен')
  return data
 }
-function queueSave(t){
- const copy=structuredClone(t)
- pending=pending.catch(()=>{}).then(()=>api('save',{id:copy.id,test:copy}))
+let batch,dirty=0
+function flushSave(){
+ if(batch)batch.release()
+}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)flushSave()})
+window.addEventListener('beforeunload',e=>{
+ if(!dirty)return
+ flushSave()
+ e.preventDefault()
+ e.returnValue=true
+})
+function queueSave(t,immediate=false){
+ if(batch&&batch.test.id!==t.id)flushSave()
+ if(!batch){
+  const job=batch={test:t}
+  dirty++
+  const ready=new Promise(resolve=>{
+   job.release=()=>{
+    clearTimeout(job.timer)
+    clearTimeout(job.limit)
+    batch=null
+    resolve(structuredClone(job.test))
+   }
+   job.limit=setTimeout(job.release,1800)
+  })
+  pending=Promise.all([pending.catch(()=>{}),ready])
+   .then(([,test])=>api('save',{id:test.id,test}))
+   .finally(()=>{dirty--})
+ }
+ batch.test=t
+ clearTimeout(batch.timer)
+ if(immediate)flushSave()
+ else batch.timer=setTimeout(batch.release,450)
  return pending
 }
 function showLink(t){
@@ -97,7 +127,7 @@ async function publishing(a,t){
  }else{
   const err=validate(item)
   if(err){dialog.close();return toast(err)}
-  await queueSave(item)
+  await queueSave(item,true)
   item.link=await api('publish',{id:item.id})
   showLink(item)
  }

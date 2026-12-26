@@ -29,6 +29,7 @@ function download(blob,ext){
  setTimeout(()=>URL.revokeObjectURL(a.href),30000)
 }
 function home(){
+ flushSave()
  if(!isTeacher())return
  current=null;renderNumber++
  const subjects=[...new Set(tests.map(t=>t.subject).filter(Boolean))].sort()
